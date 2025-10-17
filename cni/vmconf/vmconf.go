@@ -99,7 +99,7 @@ func (c StaticNetworkConf) IPBootParam() string {
 	// See "ip=" section of kernel linked above for details on each field listed below.
 
 	// client-ip is really just the ip that will be assigned to the primary interface
-	clientIP := c.VMIPConfig.Address.IP.String()
+	clientIP := c.VMIPConfig.Address.IP
 
 	// don't set nfs server IP
 	const serverIP = ""
@@ -109,18 +109,15 @@ func (c StaticNetworkConf) IPBootParam() string {
 
 	// subnet mask used to generate a corresponding route table entry for the primary interface
 	// (must be provided in dotted decimal notation)
-	subnetMask := fmt.Sprintf("%d.%d.%d.%d",
-		c.VMIPConfig.Address.Mask[0],
-		c.VMIPConfig.Address.Mask[1],
-		c.VMIPConfig.Address.Mask[2],
-		c.VMIPConfig.Address.Mask[3],
-	)
+	ones, _ := c.VMIPConfig.Address.Mask.Size()
+	mask := fmt.Sprintf("%d", ones)
 
 	// the "hostname" field actually just configures a hostname value for DHCP requests, thus no need to set it
 	const dhcpHostname = ""
 
 	// If blank, use the only network device present in the VM
-	device := c.VMIfName
+	//device := c.VMIfName
+	device := "eth0"
 
 	// Don't do any autoconfiguration (i.e. DHCP, BOOTP, RARP)
 	const autoconfiguration = "off"
@@ -132,18 +129,12 @@ func (c StaticNetworkConf) IPBootParam() string {
 	// TODO(sipsma) should we support configuring an NTP server?
 	const ntpServer = ""
 
-	return strings.Join([]string{
-		clientIP,
-		serverIP,
+	return device + "=" + strings.Join([]string{
+		clientIP.String() + "/" + mask,
 		defaultGateway,
-		subnetMask,
-		dhcpHostname,
-		device,
-		autoconfiguration,
 		nameservers[0],
-		nameservers[1],
-		ntpServer,
-	}, ":")
+		//nameservers[1],
+	}, ",")
 }
 
 // StaticNetworkConfFrom takes the result of a CNI invocation that conforms to the specification
