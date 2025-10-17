@@ -30,6 +30,7 @@ package vmconf
 
 import (
 	"fmt"
+	"net"
 	"strings"
 
 	"github.com/containernetworking/cni/pkg/types"
@@ -79,6 +80,20 @@ type StaticNetworkConf struct {
 	VMResolverOptions []string
 }
 
+func isIpv6(addr net.IP) bool {
+	return addr.To4() == nil
+}
+
+func ipWrap(addr net.IP) string {
+	outAddr := addr.String()
+
+	if isIpv6(addr) {
+		outAddr = fmt.Sprintf("[%s]", outAddr)
+	}
+
+	return outAddr
+}
+
 // IPBootParam provides a string that can be used as the argument to "ip=" in a Linux kernel boot
 // parameters in order to boot a machine with network settings matching those in a StaticNetworkConf
 // object.
@@ -99,22 +114,28 @@ func (c StaticNetworkConf) IPBootParam() string {
 	// See "ip=" section of kernel linked above for details on each field listed below.
 
 	// client-ip is really just the ip that will be assigned to the primary interface
-	clientIP := c.VMIPConfig.Address.IP.String()
+	clientIP := ipWrap(c.VMIPConfig.Address.IP)
 
 	// don't set nfs server IP
 	const serverIP = ""
 
 	// default gateway for the network; used to generate a corresponding route table entry
-	defaultGateway := c.VMIPConfig.Gateway.String()
+	defaultGateway := ipWrap(c.VMIPConfig.Gateway)
 
 	// subnet mask used to generate a corresponding route table entry for the primary interface
 	// (must be provided in dotted decimal notation)
-	subnetMask := fmt.Sprintf("%d.%d.%d.%d",
-		c.VMIPConfig.Address.Mask[0],
-		c.VMIPConfig.Address.Mask[1],
-		c.VMIPConfig.Address.Mask[2],
-		c.VMIPConfig.Address.Mask[3],
-	)
+	var subnetMask string
+	if isIpv6(c.VMIPConfig.Address.IP) {
+		ones, _ := c.VMIPConfig.Address.Mask.Size()
+		subnetMask = fmt.Sprintf("%d", ones)
+	} else {
+		subnetMask = fmt.Sprintf("%d.%d.%d.%d",
+			c.VMIPConfig.Address.Mask[0],
+			c.VMIPConfig.Address.Mask[1],
+			c.VMIPConfig.Address.Mask[2],
+			c.VMIPConfig.Address.Mask[3],
+		)
+	}
 
 	// the "hostname" field actually just configures a hostname value for DHCP requests, thus no need to set it
 	const dhcpHostname = ""
@@ -129,8 +150,13 @@ func (c StaticNetworkConf) IPBootParam() string {
 	var nameservers [2]string
 	copy(nameservers[:], c.VMNameservers)
 
+	for i, ns := range nameservers {
+		addr := net.ParseIP(ns)
+		nameservers[i] = ipWrap(addr)
+	}
+
 	// TODO(sipsma) should we support configuring an NTP server?
-	const ntpServer = ""
+	//const ntpServer = ""
 
 	return strings.Join([]string{
 		clientIP,
@@ -142,7 +168,6 @@ func (c StaticNetworkConf) IPBootParam() string {
 		autoconfiguration,
 		nameservers[0],
 		nameservers[1],
-		ntpServer,
 	}, ":")
 }
 
